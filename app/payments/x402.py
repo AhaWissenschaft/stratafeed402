@@ -222,7 +222,12 @@ async def require_payment(request: Request, price_key: str) -> dict:
                 raise PaymentRequired(f"Facilitator settle failed: {settle_result}", accepts, credits, price_micro, "X402_SETTLE_FAILED")
             settle_ref = settle_result.get("txHash") or settle_result.get("tx_hash") or ""
             if settle_ref:
-                await db_module.get_database().record_payment(f"x402:{settle_ref}", "x402-facilitator", price_micro)
+                fresh_tx = await db_module.get_database().record_payment(f"x402:{settle_ref}", "x402-facilitator", price_micro)
+                if not fresh_tx:
+                    raise PaymentRequired(
+                        "Replay detected: this settlement transaction was already used.",
+                        accepts, credits, price_micro, "REPLAY_BLOCKED",
+                    )
             return {"method": "x402", "version": 1 if header_name == "X-PAYMENT" else 2, "settle_ref": settle_ref}
         finally:
             if owns:
