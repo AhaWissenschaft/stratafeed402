@@ -1,0 +1,55 @@
+# StrataFeed402 - Render Blueprint (Python Web Service, Region Frankfurt)
+# Wichtig: --workers 1 ist PFLICHT, damit exakt ein Background-Poller laeuft
+# und keine SQLite-Write-Kollisionen entstehen.
+services:
+  - type: web
+    runtime: python
+    name: stratafeed402
+    region: frankfurt
+    plan: free
+    healthCheckPath: /health
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.4"
+      # Zero-Custody-Empfaenger (oeffentliche Receive-Only-Adressen, KEINE Private Keys):
+      - key: EVM_RECEIVER_ADDRESS
+        value: "0x80Ba603B4f97e2fB35960F35AaFF961b77C5c8FC"
+      - key: SOLANA_RECEIVER_ADDRESS
+        value: "9q6jxacknUEoQvHRYKsZymvtCQLgpj8sZ9z1uTQbHWg8"
+      # Optionale PayPal Orders v2 (nur aktiv, wenn BEIDE gesetzt sind; sonst fail-closed 501):
+      - key: PAYPAL_CLIENT_ID
+        sync: false
+      - key: PAYPAL_CLIENT_SECRET
+        sync: false
+      - key: PAYPAL_MODE
+        value: live
+      - key: X402_FACILITATOR_URL
+        value: https://x402.org/facilitator
+      - key: PUBLIC_BASE_URL
+        value: https://stratafeed402.onrender.com
+      - key: DATA_DIR
+        value: ./data
+      - key: SIGNING_SECRET
+        generateValue: true
+      - key: POLL_INTERVAL_SEC
+        value: "45"
+      - key: MAX_EVENTS_PER_VENUE
+        value: "25"
+      - key: MAX_STALE_SEC
+        value: "300"
+      - key: WARMUP_SEC
+        value: "300"
+      - key: MAX_TX_AGE_SEC
+        value: "3600"
+      - key: MAX_SSE_CLIENTS
+        value: "25"
+      - key: BASE_RPC_URL
+        value: https://mainnet.base.org
+      - key: SOLANA_RPC_URL
+        value: https://api.mainnet-beta.solana.com
+      - key: WEBSUB_HUB_URL
+        value: https://pubsubhubbub.appspot.com/
+      - key: LOG_LEVEL
+        value: INFO

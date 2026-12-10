@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StrataFeed402 - Ops Status &amp; Ignition</title>
+<style>
+:root{--bg:#0b1220;--panel:#111a2e;--line:#1e2a44;--text:#e8eefc;--dim:#8b9bb4;--faint:#4a5a75;--green:#2dd4a7;--yellow:#ffb020;--red:#ff5470;--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:30px 20px}
+a{color:var(--green);text-decoration:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:16px}
+h2{font-size:17px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--faint);font-weight:500;font-family:var(--mono);font-size:11px}
+td.r,th.r{text-align:right}
+.mono{font-family:var(--mono)}.dim{color:var(--dim)}.green-c{color:var(--green)}.red-c{color:var(--red)}.yellow-c{color:var(--yellow)}
+button{background:var(--green);color:#06251b;border:0;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+pre{background:#0a101d;border:1px solid var(--line);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12px;overflow-x:auto;color:#c9d6f2;margin-top:10px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div><a href="/">&larr; StrataFeed402</a> &middot; <a href="/health">/health JSON</a></div>
+  <h1 style="margin:14px 0 4px;font-size:26px">Ops Status</h1>
+
+  <div class="card">
+    <h2>Snapshot &amp; Warmup</h2>
+    <table>
+      <tr><th>metric</th><th class="r">value</th></tr>
+      <tr><td>cache fresh (MAX_STALE_SEC)</td><td class="r mono {{ 'green-c' if cache_fresh else 'red-c' }}">{{ 'YES' if cache_fresh else 'NO' }}</td></tr>
+      <tr><td>cache age</td><td class="r mono">{{ cache_age_sec if cache_age_sec is not none else '-' }} s</td></tr>
+      <tr><td>warmup remaining</td><td class="r mono">{{ warmup_remaining_sec }} s</td></tr>
+      <tr><td>events / markets</td><td class="r mono">{{ stats.events }} / {{ stats.markets }}</td></tr>
+      <tr><td>live anomalies</td><td class="r mono">{{ anomaly_count }}</td></tr>
+      <tr><td>poll interval</td><td class="r mono">{{ poll_interval_sec }} s {{ '(poller DISABLED)' if poller_disabled else '' }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Venue circuits (Top-{{ stats.events }} events per venue, 24h volume)</h2>
+    <table>
+      <tr><th>venue</th><th class="r">ok</th><th class="r">events</th><th class="r">last success age</th><th class="r">failures</th><th>circuit</th></tr>
+      {% for name, v in venue_status.items() %}
+      <tr>
+        <td class="mono">{{ name }}</td>
+        <td class="r mono {{ 'green-c' if v.ok else 'red-c' }}">{{ v.ok }}</td>
+        <td class="r mono">{{ v.events }}</td>
+        <td class="r mono">{{ v.last_success_age_sec if v.last_success_age_sec is not none else '-' }}</td>
+        <td class="r mono">{{ v.consecutive_failures }}</td>
+        <td>{% if v.circuit_open %}<span class="red-c mono">OPEN (backoff)</span>{% else %}<span class="green-c mono">closed</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Payment rails (zero-custody)</h2>
+    <table>
+      <tr><th>rail</th><th class="r">asset</th><th>recipient</th></tr>
+      {% for rail in rails %}
+      <tr><td class="mono">{{ rail.chain }}</td><td class="r mono">{{ rail.asset[:12] }}...</td><td class="mono">{{ rail.recipient[:16] }}...</td></tr>
+      {% else %}
+      <tr><td colspan="3" class="red-c mono">NO RAILS CONFIGURED - set EVM_RECEIVER_ADDRESS / SOLANA_RECEIVER_ADDRESS</td></tr>
+      {% endfor %}
+      <tr><td>paypal</td><td class="r">{{ 'ACTIVE' if paypal_active else 'fail-closed' }}</td><td class="dim">{{ 'Orders v2 live' if paypal_active else '501 Not Implemented (credentials missing)' }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Database (SQLite WAL)</h2>
+    <table>
+      <tr><th>table</th><th class="r">rows</th></tr>
+      <tr><td class="mono">api_keys</td><td class="r mono">{{ counts.api_keys }}</td></tr>
+      <tr><td class="mono">used_payments (replay guard)</td><td class="r mono">{{ counts.used_payments }}</td></tr>
+      <tr><td class="mono">webhooks</td><td class="r mono">{{ counts.webhooks }}</td></tr>
+      <tr><td class="mono">feed_events</td><td class="r mono">{{ counts.feed_events }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>1-Click 0.01 USDC Payment Smoke-Test &amp; x402 Ignition-Check</h2>
+    <p class="dim">Runs once per deployment: builds the 0.01 USDC accepts payload, checks the x402 manifest and pings the facilitator /verify with a dummy header (no real charge).</p>
+    <button onclick="ignite()">Run Ignition Check</button>
+    <pre id="ignition-out">click to run...</pre>
+  </div>
+</div>
+<script>
+async function ignite(){
+  const out = document.getElementById('ignition-out');
+  out.textContent = 'running...';
+  try{
+    const r = await fetch('/v1/ops/ignition', {method:'POST'});
+    out.textContent = JSON.stringify(await r.json(), null, 2);
+  }catch(e){out.textContent = 'failed: ' + e}
+}
+</script>
+</body>
+</html>

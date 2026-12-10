@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StrataFeed402 - Deterministic Prediction-Market Telemetry</title>
+<style>
+:root{--bg:#0b1220;--panel:#111a2e;--panel2:#0e1626;--line:#1e2a44;--text:#e8eefc;--dim:#8b9bb4;--faint:#4a5a75;--green:#2dd4a7;--yellow:#ffb020;--red:#ff5470;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--green);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1100px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0d1526,#0b1220)}
+nav{display:flex;align-items:center;gap:22px;padding:18px 0}
+nav .logo{font-family:var(--mono);font-weight:700;letter-spacing:2px;color:var(--text)}
+nav .logo b{color:var(--green)}
+nav .spacer{flex:1}
+nav a{color:var(--dim);font-size:14px}
+.hero{padding:44px 0 30px}
+.hero h1{font-size:32px;line-height:1.2;max-width:820px}
+.hero p{color:var(--dim);max-width:760px;margin-top:12px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.badge{font-family:var(--mono);font-size:12px;color:var(--green);border:1px solid #1d3a33;background:#0d1f1a;padding:4px 10px;border-radius:20px}
+section{padding:30px 0;border-top:1px solid var(--line)}
+h2{font-size:20px;margin-bottom:6px}
+.sub{color:var(--dim);font-size:14px;margin-bottom:18px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:800px){.g2,.g3{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card h3{font-size:15px;margin-bottom:10px}
+.tag{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:12px;border:1px solid var(--line);color:var(--dim)}
+.tag.red{color:var(--red);border-color:#3a2030}.tag.yellow{color:var(--yellow);border-color:#3a3220}.tag.green{color:var(--green);border-color:#1d3a33}
+.mono{font-family:var(--mono)}
+.big{font-family:var(--mono);font-size:42px;font-weight:700}
+.red-c{color:var(--red)}.yellow-c{color:var(--yellow)}.green-c{color:var(--green)}.dim{color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+th{color:var(--faint);font-weight:500;font-family:var(--mono);font-size:11px}
+td.l,th.l{text-align:left}
+input,select,button{font:inherit}
+input[type=text],input[type=number],select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:10px 12px;width:100%}
+button{background:var(--green);color:#06251b;border:0;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line)}
+button.evm{background:#627eea;color:#fff}button.sol{background:#9b6bf2;color:#fff}button.pp{background:#ffc439;color:#003087}
+pre{background:#0a101d;border:1px solid var(--line);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12.5px;overflow-x:auto;color:#c9d6f2;position:relative}
+.copy{position:absolute;top:8px;right:8px;background:var(--panel);border:1px solid var(--line);color:var(--dim);font-size:11px;padding:3px 8px;border-radius:6px}
+.pricing{display:flex;gap:14px;justify-content:space-between;align-items:center}
+.pkg-price{font-family:var(--mono);font-size:24px;font-weight:700}
+.check{display:flex;gap:10px;margin-top:8px}
+.ampel{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.dot{width:14px;height:14px;border-radius:50%;display:inline-block}
+.note{font-size:12.5px;color:var(--faint);margin-top:8px}
+.receipt{font-family:var(--mono);font-size:11px;color:var(--faint);word-break:break-all}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--faint);font-size:13px}
+label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px;font-family:var(--mono)}
+#result-box{margin-top:12px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <nav>
+      <div class="logo">STRATA<b>FEED</b>402</div>
+      <div class="spacer"></div>
+      <a href="#radar">Radar</a><a href="#check">URL Check</a><a href="#pricing">Pricing</a>
+      <a href="/status">Status</a><a href="/feed.xml">Feed</a><a href="/docs">API Docs</a>
+    </nav>
+    <div class="hero">
+      <h1>Deterministic prediction-market execution &amp; structural telemetry.</h1>
+      <p>Polymarket &amp; Kalshi show you top-of-book. StrataFeed402 shows you the structure: monotonicity breaks, NegRisk sum deviations, VWAP impact curves, 5-minute depth drains and settlement-trap ASTs - deterministic, machine-readable, with SHA-256 receipts.</p>
+      <div class="badges">
+        <span class="badge">0 EUR LLM cost</span><span class="badge">0 paid RPC</span>
+        <span class="badge">no Playwright/Chromium</span><span class="badge">zero-custody</span>
+        <span class="badge">&lt;25ms from snapshot cache</span><span class="badge">no hallucinations</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<section id="radar">
+  <h2>Live Anomaly Radar</h2>
+  <p class="sub">{{ anomaly_count }} live signals ({{ hard_count }} hard) across {{ stats.events }} events / {{ stats.markets }} markets &middot; cache age {{ 'warming up' if warmup else (cache_age_sec ~ 's' if cache_age_sec is not none else 'no data') }}</p>
+  <div class="grid g2">
+    {% if sample %}
+    <div class="card">
+      <h3>Rank #3 - 100% uncensored proof <span class="tag green">FREE</span></h3>
+      <div style="margin-bottom:8px">
+        <span class="tag red">{{ sample.type }}</span>
+        <span class="tag">{{ sample.venue }}</span>
+        <span class="tag">rank #{{ sample.rank }}</span>
+        {% if sample.hard %}<span class="tag red">HARD</span>{% endif %}
+      </div>
+      <div class="big red-c">{{ '%.2f'|format(sample.severity) }}</div>
+      <div class="dim" style="font-size:13px">{{ sample.title }}</div>
+      <table style="margin-top:10px">
+        <tr><th class="l">signal</th><th>delta / score</th></tr>
+        <tr><td class="l mono">{{ sample.type }}</td><td class="mono">{{ '%.2f'|format(sample.delta_pct) if sample.delta_pct is not none else sample.severity ~ '/100' }}</td></tr>
+      </table>
+      <p class="note">Verify against the venue: <a href="{{ sample.event_url }}" rel="noopener">open market</a> &middot; full data via <span class="mono">GET /v1/public/sample</span></p>
+      <div class="receipt">sha256: {{ sample.uid }}</div>
+    </div>
+    {% else %}
+    <div class="card"><h3>Live sample</h3><p class="dim">Engine warming up - the rank #3 proof appears as soon as 3 live anomalies exist.</p></div>
+    {% endif %}
+    <div class="card">
+      <h3>Top signals <span class="tag yellow">PAYWALLED</span></h3>
+      {% if masked_top %}
+      <table>
+        <tr><th class="l">rank</th><th class="l">type</th><th>severity</th></tr>
+        {% for m in masked_top %}
+        <tr><td class="l mono">#{{ m.rank }}</td><td class="l mono">{{ m.type }}</td><td class="mono">{{ m.severity }}</td></tr>
+        {% endfor %}
+      </table>
+      <p class="note">Ranks #1/#2 and full snapshots: <span class="mono">GET /v1/anomalies/live</span> (5 credits)</p>
+      {% else %}
+      <p class="dim">No anomalies yet.</p>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section id="check">
+  <h2>Free URL Ampel-Check</h2>
+  <p class="sub">Paste a polymarket.com or kalshi.com market URL - GREEN / YELLOW / RED. We never fetch your URL: strict hostname allowlist, slug extraction only, local snapshot lookup.</p>
+  <div class="card">
+    <div class="check">
+      <input type="text" id="check-url-input" placeholder="https://polymarket.com/event/... or https://kalshi.com/markets/.../trade">
+      <button onclick="runCheck()">Check</button>
+    </div>
+    <div id="result-box"></div>
+  </div>
+</section>
+
+<section id="pricing">
+  <h2>Credits &amp; 1-Click Wallet Checkout</h2>
+  <p class="sub">Zero-custody: USDC on Base or Solana straight to the receiver address - no accounts, no server keys. 1 credit = 1 paid call unit (anomalies 5 / forensics 2 / impact 2 / SSE session 1).</p>
+  <div class="grid g2">
+    {% for pkg in packages %}
+    <div class="card">
+      <div class="pricing">
+        <div><h3 class="mono">{{ pkg.id }}</h3><div class="dim">{{ pkg.credits }} credits &middot; 30 days</div></div>
+        <div class="pkg-price green-c">{{ pkg.price_usdc }} <span class="dim" style="font-size:13px">USDC</span></div>
+      </div>
+      <div class="dim" style="font-size:13px;margin-top:4px">or {{ pkg.price_eur }} EUR via PayPal{% if not paypal_active %} (currently disabled - fail-closed){% endif %}</div>
+      <label>Package</label>
+      <select class="pkg-select" data-pkg="{{ pkg.id }}" data-micro="{{ pkg.price_micro_usdc }}">
+        <option value="{{ pkg.id }}">{{ pkg.id }} - {{ pkg.price_usdc }} USDC ({{ pkg.price_micro_usdc }} micro)</option>
+      </select>
+      <label></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="evm" onclick="payEvm('{{ pkg.id }}', {{ pkg.price_micro_usdc }})">Pay with Rabby/MetaMask (Base)</button>
+        <button class="sol" onclick="phantomConnect()">Connect Phantom</button>
+      </div>
+      <div id="evm-status-{{ pkg.id }}" class="note"></div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>Solana / manual TX verification</h3>
+    <p class="dim" style="font-size:13px">Send {{ rails and (rails[1].amount_usdc if rails|length > 1 else 'the package amount') }} USDC (SPL, mint <span class="mono">EPjFW...Dt1v</span>) to <span class="mono" id="sol-receiver">{{ rails[1].recipient if rails|length > 1 else 'SOLANA_RECEIVER_ADDRESS not set' }}</span> <button class="ghost" style="font-size:11px" onclick="copyText(document.getElementById('sol-receiver').textContent)">copy</button>, then submit the transaction signature.</p>
+    <label>Network</label>
+    <select id="manual-network"><option value="base">Base (tx hash 0x...)</option><option value="solana">Solana (signature)</option></select>
+    <label>TX hash / signature</label>
+    <input type="text" id="manual-tx" placeholder="0x... or base58 signature">
+    <label>Package</label>
+    <select id="manual-package">{% for pkg in packages %}<option value="{{ pkg.id }}">{{ pkg.id }}</option>{% endfor %}</select>
+    <div style="margin-top:10px"><button onclick="provisionManual()">Verify &amp; get API key</button></div>
+    <div id="manual-status" class="note"></div>
+    {% if paypal_active %}
+    <div style="margin-top:14px"><button class="pp" onclick="paypalCreate()">Pay with PayPal (EUR)</button></div>
+    <div id="paypal-status" class="note"></div>
+    {% endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Integrate in 60 seconds</h2>
+  <div class="grid g2">
+    <div>
+      <h3 class="dim" style="font-size:14px">1. Get the 402 + accepts array</h3>
+      <pre><button class="copy" onclick="copyCode(this)">copy</button>curl -i {{ base_url }}/v1/anomalies/live</pre>
+      <h3 class="dim" style="font-size:14px;margin-top:14px">2. Pay on-chain, prove the TX, get data + receipt</h3>
+      <pre><button class="copy" onclick="copyCode(this)">copy</button>curl -i {{ base_url }}/v1/anomalies/live \
+  -H "X-TX-PROOF: base:0x&lt;your_tx_hash&gt;"
+
+# or with an API key (500 credits = 2.00 USDC):
+curl -i {{ base_url }}/v1/anomalies/live \
+  -H "Authorization: Bearer sf402_live_..."</pre>
+    </div>
+    <div>
+      <h3 class="dim" style="font-size:14px">Python (httpx)</h3>
+      <pre><button class="copy" onclick="copyCode(this)">copy</button>import httpx
+r = httpx.post("{{ base_url }}/v1/billing/crypto/provision",
+    json={"package": "starter_500", "network": "base",
+          "tx_ref": "0x..."})
+key = r.json()["api_key"]
+r = httpx.get("{{ base_url }}/v1/anomalies/live",
+    headers={"Authorization": f"Bearer {key}"})
+print(r.json()["receipt"]["receipt_sha256"])</pre>
+      <h3 class="dim" style="font-size:14px;margin-top:14px">MCP client config</h3>
+      <pre><button class="copy" onclick="copyCode(this)">copy</button>{
+  "mcpServers": {
+    "stratafeed402": {
+      "url": "{{ base_url }}/mcp"
+    }
+  }
+}</pre>
+    </div>
+  </div>
+</section>
+
+</div>
+<footer><div class="wrap">
+  StrataFeed402 v1.0.0 &middot; deterministic telemetry engine &middot; zero-custody x402 billing &middot;
+  <a href="/.well-known/x402.json">x402 manifest</a> &middot; <a href="/.well-known/agent.json">agent card</a> &middot;
+  <a href="/openapi.json">OpenAPI 3.1</a> &middot; <a href="/sitemap.xml">sitemap</a> &middot; data: Polymarket Gamma/CLOB + Kalshi public API
+</div></footer>
+
+<script>
+const BASE_URL = "{{ base_url }}";
+const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+let evmReceiver = "{{ rails[0].recipient if rails|length > 0 else '' }}";
+
+function copyText(t){navigator.clipboard.writeText(t.trim()).then(()=>{})}
+function copyCode(btn){copyText(btn.parentElement.textContent.replace('copy',''))}
+
+async function runCheck(){
+  const url = document.getElementById('check-url-input').value.trim();
+  const box = document.getElementById('result-box');
+  if(!url){box.innerHTML='<p class="note">Enter a URL first.</p>';return}
+  box.innerHTML='<p class="note">Checking local snapshot (your URL is never fetched)...</p>';
+  try{
+    const r = await fetch(BASE_URL + '/v1/public/check-url', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+    const j = await r.json();
+    if(!r.ok){box.innerHTML='<p class="note" style="color:var(--red)">' + (j.detail ? j.detail.message || JSON.stringify(j.detail) : 'error') + '</p>';return}
+    const colors = {GREEN:'var(--green)', YELLOW:'var(--yellow)', RED:'var(--red)'};
+    box.innerHTML = '<div class="ampel"><span class="dot" style="background:' + (colors[j.status]||'var(--dim)') + '"></span>' + j.status + '</div>' +
+      (j.top_warning ? '<p class="note">top warning: ' + j.top_warning + '</p>' : '') +
+      (j.share_url ? '<p class="note"><a href="' + j.share_url + '">share page</a> &middot; ' + (j.details_hint||'') + '</p>' : '<p class="note">not in local snapshot (engine warming up or unknown slug).</p>');
+  }catch(e){box.innerHTML='<p class="note" style="color:var(--red)">request failed: ' + e + '</p>'}
+}
+
+function padHex(v, len){return BigInt(v).toString(16).padStart(len, '0')}
+
+async function payEvm(pkgId, micro){
+  const status = document.getElementById('evm-status-' + pkgId);
+  if(!window.ethereum){status.textContent='No EVM wallet (window.ethereum) found - use the manual TX field below.';return}
+  if(!evmReceiver){status.textContent='EVM receiver not configured on this deployment.';return}
+  try{
+    status.textContent='Requesting accounts...';
+    const accounts = await ethereum.request({method:'eth_requestAccounts'});
+    status.textContent='Switching to Base (0x2105)...';
+    try{ await ethereum.request({method:'wallet_switchEthereumChain', params:[{chainId:'0x2105'}]}); }
+    catch(e){ status.textContent='Could not switch to Base: ' + (e.message||e); return }
+    const data = '0xa9059cbb' + padHex(evmReceiver.slice(2).toLowerCase(), 64) + padHex(micro, 64);
+    status.textContent='Sending USDC transfer...';
+    const txHash = await ethereum.request({method:'eth_sendTransaction', params:[{from: accounts[0], to: USDC_BASE, data: data, value: '0x0'}]});
+    status.textContent='TX sent: ' + txHash + ' - verifying on-chain...';
+    const r = await fetch(BASE_URL + '/v1/billing/crypto/provision', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({package: pkgId, network: 'base', tx_ref: txHash})});
+    const j = await r.json();
+    if(r.ok){status.innerHTML='API key (copy now, shown once): <b class="mono">' + j.api_key + '</b> (' + j.credits + ' credits)';}
+    else{status.textContent='Verification: ' + (j.detail ? (j.detail.reason || j.detail.message) : 'failed') + ' - retry below once the TX confirms.';}
+  }catch(e){status.textContent='EVM checkout aborted: ' + (e.message||e)}
+}
+
+async function phantomConnect(){
+  if(!window.solana){alert('Phantom not found (window.solana).');return}
+  try{ const resp = await window.solana.connect(); alert('Phantom connected: ' + resp.publicKey.toString()); }catch(e){}
+}
+
+async function provisionManual(){
+  const status = document.getElementById('manual-status');
+  const body = {package: document.getElementById('manual-package').value, network: document.getElementById('manual-network').value, tx_ref: document.getElementById('manual-tx').value.trim()};
+  if(body.tx_ref.length < 10){status.textContent='Enter a valid tx hash / signature.';return}
+  status.textContent='Verifying on-chain via public RPC...';
+  try{
+    const r = await fetch(BASE_URL + '/v1/billing/crypto/provision', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if(r.ok){status.innerHTML='API key (copy now, shown once): <b class="mono">' + j.api_key + '</b> (' + j.credits + ' credits)';}
+    else{status.textContent = 'Failed: ' + (j.detail ? (j.detail.reason || j.detail.message || JSON.stringify(j.detail)) : 'error');}
+  }catch(e){status.textContent='request failed: ' + e}
+}
+
+async function paypalCreate(){
+  const status = document.getElementById('paypal-status');
+  const pkg = document.getElementById('manual-package').value;
+  try{
+    const r = await fetch(BASE_URL + '/v1/billing/paypal/create', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({package: pkg})});
+    const j = await r.json();
+    if(r.ok && j.approve_url){window.open(j.approve_url, '_blank'); status.textContent='Order created: ' + j.order_id + ' - after approval, capture via POST /v1/billing/paypal/capture.';}
+    else{status.textContent = 'PayPal: ' + (j.detail ? j.detail.message : 'failed');}
+  }catch(e){status.textContent='request failed: ' + e}
+}
+</script>
+</body>
+</html>
