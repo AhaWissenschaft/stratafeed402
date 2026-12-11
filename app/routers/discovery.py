@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Response
 
 from app import db as db_module
-from app.config import BASE_NETWORK, BASE_USDC_CONTRACT, get_settings
+from app.config import BASE_BUILDER_CODE, BASE_NETWORK, BASE_USDC_CONTRACT, ERC8021_DATA_SUFFIX, get_settings
 from app.engine import worker
 from app.payments.x402 import (
     PAID_ENDPOINT_SPECS,
@@ -67,6 +67,8 @@ def _build_x402_manifest() -> dict:
         "payTo": settings.valid_evm_receiver,
         "network": BASE_NETWORK,
         "asset": BASE_USDC_CONTRACT,
+        "baseBuilderCode": BASE_BUILDER_CODE,
+        "erc8021DataSuffix": ERC8021_DATA_SUFFIX,
         "solanaPayTo": settings.valid_solana_receiver,
         "solanaEnabled": sol_active,
         "resources": resources,

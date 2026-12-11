@@ -265,3 +265,24 @@ def test_paypal_status_flag(client, seeded):
     status = client.get("/v1/billing/status").json()
     assert status["paypal_active"] is False  # fail-closed ohne Credentials
     assert {p["id"] for p in status["packages"]} == {"starter_500", "pro_2500"}
+
+
+def test_erc8021_builder_code_attribution_and_discovery(client, seeded):
+    from app.config import BASE_BUILDER_CODE, ERC8021_DATA_SUFFIX
+
+    assert BASE_BUILDER_CODE == "bc_wm53pxng"
+    raw_code = BASE_BUILDER_CODE.encode("ascii")
+    expected_suffix = "0x" + (raw_code + bytes([len(raw_code), 0]) + bytes.fromhex("8021" * 8)).hex()
+    assert ERC8021_DATA_SUFFIX == expected_suffix
+
+    health = client.get("/health").json()
+    assert health["capabilities"]["base_builder_code"] == BASE_BUILDER_CODE
+    assert health["capabilities"]["erc8021_data_suffix"] == ERC8021_DATA_SUFFIX
+
+    manifest = client.get("/.well-known/x402").json()
+    assert manifest["baseBuilderCode"] == BASE_BUILDER_CODE
+    assert manifest["erc8021DataSuffix"] == ERC8021_DATA_SUFFIX
+
+    html_page = client.get("/").text
+    assert BASE_BUILDER_CODE in html_page
+    assert ERC8021_DATA_SUFFIX in html_page

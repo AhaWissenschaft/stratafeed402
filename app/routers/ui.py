@@ -14,7 +14,7 @@ from fastapi.responses import Response
 from fastapi.templating import Jinja2Templates
 
 from app import db as db_module
-from app.config import get_settings
+from app.config import BASE_BUILDER_CODE, ERC8021_DATA_SUFFIX, get_settings
 from app.engine import worker
 from app.engine.liquidity import walk_levels
 from app.models import PACKAGES
@@ -59,6 +59,8 @@ async def index(request: Request) -> Response:
         "paypal_active": settings.paypal_active,
         "base_url": settings.public_base_url,
         "prices": {k: v for k, v in PRICE_TABLE.items()},
+        "base_builder_code": BASE_BUILDER_CODE,
+        "erc8021_data_suffix": ERC8021_DATA_SUFFIX,
     })
 
 

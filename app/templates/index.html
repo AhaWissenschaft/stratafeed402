@@ -224,6 +224,8 @@ print(r.json()["receipt"]["receipt_sha256"])</pre>
 <script>
 const BASE_URL = "{{ base_url }}";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const BASE_BUILDER_CODE = "{{ base_builder_code }}";
+const ERC8021_DATA_SUFFIX = "{{ erc8021_data_suffix }}";
 let evmReceiver = "{{ rails[0].recipient if rails|length > 0 else '' }}";
 
 function copyText(t){navigator.clipboard.writeText(t.trim()).then(()=>{})}
@@ -257,7 +259,8 @@ async function payEvm(pkgId, micro){
     status.textContent='Switching to Base (0x2105)...';
     try{ await ethereum.request({method:'wallet_switchEthereumChain', params:[{chainId:'0x2105'}]}); }
     catch(e){ status.textContent='Could not switch to Base: ' + (e.message||e); return }
-    const data = '0xa9059cbb' + padHex(evmReceiver.slice(2).toLowerCase(), 64) + padHex(micro, 64);
+    const erc8021Suffix = (ERC8021_DATA_SUFFIX && ERC8021_DATA_SUFFIX.startsWith('0x')) ? ERC8021_DATA_SUFFIX.slice(2) : ERC8021_DATA_SUFFIX;
+    const data = '0xa9059cbb' + padHex(evmReceiver.slice(2).toLowerCase(), 64) + padHex(micro, 64) + (erc8021Suffix || '');
     status.textContent='Sending USDC transfer...';
     const txHash = await ethereum.request({method:'eth_sendTransaction', params:[{from: accounts[0], to: USDC_BASE, data: data, value: '0x0'}]});
     status.textContent='TX sent: ' + txHash + ' - verifying on-chain...';

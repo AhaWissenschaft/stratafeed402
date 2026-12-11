@@ -15,7 +15,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app import db as db_module
-from app.config import BASE_NETWORK, BASE_USDC_CONTRACT, get_settings
+from app.config import BASE_BUILDER_CODE, BASE_NETWORK, BASE_USDC_CONTRACT, ERC8021_DATA_SUFFIX, get_settings
 from app.engine import worker
 from app.models import ImpactRequest
 from app.payments.x402 import PAID_ENDPOINT_SPECS, PRICE_TABLE, PaymentRequired, build_402_challenge
@@ -194,6 +194,8 @@ async def health() -> dict:
                 "base_usdc": bool(settings.valid_evm_receiver),
                 "solana_usdc": bool(settings.valid_solana_receiver),
             },
+            "base_builder_code": BASE_BUILDER_CODE,
+            "erc8021_data_suffix": ERC8021_DATA_SUFFIX,
             "paypal_active": settings.paypal_active,
             "x402_facilitator": settings.x402_facilitator_url,
             "mcp": "/mcp",
