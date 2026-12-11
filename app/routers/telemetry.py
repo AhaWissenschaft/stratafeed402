@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.engine import worker
+from app.engine.arbitrage import build_pro_matrix_payload, build_teaser_payload
 from app.engine.liquidity import walk_levels
 from app.models import (
     CheckUrlRequest, CheckUrlResponse, ImpactRequest, PaymentRequiredBody, PaymentUnavailableBody,
@@ -200,5 +201,39 @@ async def execution_impact(request: Request) -> dict:
         "venue": event.get("venue"), "side": body.side, "size_usd": body.size_usd,
         "result": result,
     }
+    payload["receipt"] = worker.build_receipt(payload)
+    return payload
+
+
+@router.get("/v1/arbitrage/teaser")
+async def arbitrage_teaser(request: Request, limit: int = 5) -> dict:
+    """Free rate-limited teaser of real live cross-venue & structural spread opportunities."""
+    _rate_limit(request, limit=30)
+    snapshot = worker.get_snapshot()
+    age = worker.get_snapshot_age_sec()
+    return build_teaser_payload(
+        snapshot,
+        age,
+        cache_fresh=worker.is_cache_fresh(),
+        limit=limit,
+    )
+
+
+@router.get("/v1/arbitrage/pro-matrix", responses=PAID_RESPONSES)
+async def arbitrage_pro_matrix(
+    request: Request,
+    min_edge_bps: float = 0.0,
+    limit: int = 50,
+) -> dict:
+    """Paid ($2.50 USDC): full Polymarket-vs-Kalshi spread, VWAP slippage, fillable size & rule-risk matrix."""
+    await x402.require_payment(request, "arbitrage_pro_matrix")
+    snapshot = worker.get_snapshot() or {}
+    age = worker.get_snapshot_age_sec()
+    payload = build_pro_matrix_payload(
+        snapshot,
+        age,
+        min_edge_bps=max(0.0, float(min_edge_bps)),
+        limit=limit,
+    )
     payload["receipt"] = worker.build_receipt(payload)
     return payload

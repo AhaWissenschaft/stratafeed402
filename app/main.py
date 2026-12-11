@@ -105,6 +105,7 @@ def custom_openapi() -> dict:
         ("/v1/anomalies/live", "get"): "anomalies_live",
         ("/v1/events/{event_id}/forensics", "get"): "event_forensics",
         ("/v1/execution/impact", "post"): "execution_impact",
+        ("/v1/arbitrage/pro-matrix", "get"): "arbitrage_pro_matrix",
     }
     paths = schema.get("paths", {})
     for (path_str, method_name), price_key in paid_map.items():

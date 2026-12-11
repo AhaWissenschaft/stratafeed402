@@ -76,8 +76,8 @@ def main() -> int:
                 ok = (
                     manifest.get("zero_custody") is True
                     and manifest.get("x402Version") == 2
-                    and len(manifest.get("resources", [])) == 3
-                    and len(manifest.get("paid_endpoints", [])) == 3
+                    and len(manifest.get("resources", [])) == 4
+                    and len(manifest.get("paid_endpoints", [])) == 4
                 )
                 detail = "Manifest-Inhalt unvollstaendig"
             if path == "/openapi.json" and ok:
@@ -185,6 +185,12 @@ def main() -> int:
             check("BONUS: bezahlter Call mit API-Key -> 200 + Receipt", r.status_code == 200 and bool(r.json().get("receipt", {}).get("receipt_sha256")), f"status={r.status_code}")
             r = client.post("/v1/execution/impact", json={"market_key": "pm:900001:0", "side": "buy", "size_usd": 2500}, headers={"Authorization": f"Bearer {key}"})
             check("BONUS: Execution-Impact-Simulation -> 200 mit VWAP", r.status_code == 200 and r.json().get("result", {}).get("vwap_price") is not None, f"status={r.status_code}")
+            r_teaser = client.get("/v1/arbitrage/teaser")
+            check("BONUS: GET /v1/arbitrage/teaser -> 200", r_teaser.status_code == 200 and r_teaser.json().get("status") == "ok", f"status={r_teaser.status_code}")
+            r_pro_402 = client.get("/v1/arbitrage/pro-matrix")
+            check("BONUS: GET /v1/arbitrage/pro-matrix unpaid -> 402 ($2.50)", r_pro_402.status_code == 402 and r_pro_402.json()["accepts"][0]["amount"] == "2500000", f"status={r_pro_402.status_code}")
+            r_pro = client.get("/v1/arbitrage/pro-matrix", headers={"Authorization": f"Bearer {key}"})
+            check("BONUS: GET /v1/arbitrage/pro-matrix paid -> 200 + Receipt", r_pro.status_code == 200 and bool(r_pro.json().get("receipt", {}).get("receipt_sha256")), f"status={r_pro.status_code}")
 
     # Report ------------------------------------------------------------------
     print("\n" + "=" * 72)

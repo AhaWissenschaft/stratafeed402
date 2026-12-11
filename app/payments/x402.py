@@ -36,6 +36,7 @@ PRICE_TABLE: dict[str, tuple[int, int]] = {
     "anomalies_live": (5, 50_000),
     "event_forensics": (2, 20_000),
     "execution_impact": (2, 20_000),
+    "arbitrage_pro_matrix": (250, 2_500_000),
     "sse_session": (1, 10_000),
     "mcp_get_live_anomalies": (5, 50_000),
     "mcp_get_event_forensics": (2, 20_000),
@@ -228,9 +229,77 @@ PAID_ENDPOINT_SPECS: dict[str, dict[str, Any]] = {
         "output_example": {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "{}"}]}},
         "output_schema": {"type": "object", "additionalProperties": True},
     },
+    "arbitrage_pro_matrix": {
+        "path": "/v1/arbitrage/pro-matrix",
+        "method": "GET",
+        "name": "StrataFeed402 Cross-Venue Arbitrage & Execution Pro-Matrix",
+        "description": (
+            "Full machine-readable Polymarket-vs-Kalshi cross-venue spread & structural arbitrage matrix "
+            "(NegRisk sum + monotonicity), multi-tier VWAP slippage ($500/$2.5k/$10k/$50k), max fillable USD, "
+            "settlement rule-risk AST flags, execution-readiness classification, and canonical SHA-256 receipt."
+        ),
+        "price_usd": 2.50,
+        "query_params_example": {"min_edge_bps": "0", "limit": "50"},
+        "query_params_schema": {
+            "type": "object",
+            "properties": {
+                "min_edge_bps": {
+                    "type": "string",
+                    "description": "Minimum spread or structural delta in basis points (default 0)",
+                },
+                "limit": {
+                    "type": "string",
+                    "description": "Maximum opportunities per category to return (1-200, default 50)",
+                },
+            },
+            "additionalProperties": True,
+        },
+        "output_example": {
+            "status": "ok",
+            "schema": "stratafeed402.arbitrage-pro-matrix.v1",
+            "vwap_tiers_usd": [500, 2500, 10000, 50000],
+            "execution_readiness_summary": {
+                "counts": {"READY": 2, "RULE_RISK_WARNING": 1, "THIN_LIQUIDITY": 0, "MONITOR_ONLY": 0},
+                "total_max_fillable_usd": 14500.0,
+                "highest_edge_bps": 600.0,
+            },
+            "cross_venue_matrix": [],
+            "structural_matrix": [],
+            "receipt": {"payload_sha256": "demo", "receipt_sha256": "demo"},
+        },
+        "output_schema": {
+            "type": "object",
+            "required": [
+                "status",
+                "schema",
+                "vwap_tiers_usd",
+                "execution_readiness_summary",
+                "cross_venue_matrix",
+                "structural_matrix",
+                "receipt",
+            ],
+            "properties": {
+                "status": {"type": "string"},
+                "schema": {"type": "string"},
+                "snapshot_timestamp": {"type": ["number", "null"]},
+                "snapshot_age_sec": {"type": ["number", "null"]},
+                "vwap_tiers_usd": {"type": "array", "items": {"type": "integer"}},
+                "execution_readiness_summary": {"type": "object"},
+                "cross_venue_matrix": {"type": "array", "items": {"type": "object"}},
+                "structural_matrix": {"type": "array", "items": {"type": "object"}},
+                "receipt": {"type": "object"},
+            },
+            "additionalProperties": True,
+        },
+    },
 }
 
-REST_PAID_PRICE_KEYS: tuple[str, ...] = ("anomalies_live", "event_forensics", "execution_impact")
+REST_PAID_PRICE_KEYS: tuple[str, ...] = (
+    "anomalies_live",
+    "event_forensics",
+    "execution_impact",
+    "arbitrage_pro_matrix",
+)
 
 
 class PaymentRequired(Exception):

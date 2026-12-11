@@ -311,8 +311,8 @@ def test_discovery_endpoints(client, seeded):
     assert manifest["x402Version"] == 2
     assert manifest["network"] == "eip155:8453"
     assert manifest["zero_custody"] is True
-    assert len(manifest["resources"]) == 3
-    assert len(manifest["paid_endpoints"]) == 3
+    assert len(manifest["resources"]) == 4
+    assert len(manifest["paid_endpoints"]) == 4
     for res in manifest["resources"]:
         assert res["network"] == "eip155:8453"
         assert res["accepts"][0]["scheme"] == "exact"
@@ -321,6 +321,9 @@ def test_discovery_endpoints(client, seeded):
     oa = client.get("/openapi.json").json()
     assert "x-payment-info" in oa["paths"]["/v1/anomalies/live"]["get"]
     assert "x-payment-info" in oa["paths"]["/v1/execution/impact"]["post"]
+    assert "x-payment-info" in oa["paths"]["/v1/arbitrage/pro-matrix"]["get"]
+    assert oa["paths"]["/v1/arbitrage/pro-matrix"]["get"]["x-x402"]["amountAtomic"] == "2500000"
+    assert "/v1/arbitrage/teaser" in oa["paths"]
     assert "requestBody" in oa["paths"]["/v1/execution/impact"]["post"]
     assert "PAYMENT-REQUIRED" in oa["paths"]["/v1/anomalies/live"]["get"]["responses"]["402"]["headers"]
 

@@ -100,8 +100,16 @@ def _build_x402_manifest() -> dict:
                 "input_schema": PAID_ENDPOINT_SPECS["execution_impact"]["input_schema"],
                 "output_schema": PAID_ENDPOINT_SPECS["execution_impact"]["output_schema"],
             },
+            {
+                "path": "/v1/arbitrage/pro-matrix",
+                "method": "GET",
+                "credits": PRICE_TABLE["arbitrage_pro_matrix"][0],
+                "price_usdc": f"{PRICE_TABLE['arbitrage_pro_matrix'][1] / 1_000_000:.2f}",
+                "input_schema": PAID_ENDPOINT_SPECS["arbitrage_pro_matrix"]["query_params_schema"],
+                "output_schema": PAID_ENDPOINT_SPECS["arbitrage_pro_matrix"]["output_schema"],
+            },
         ],
-        "free_endpoints": ["/health", "/v1/public/summary", "/v1/public/sample", "/v1/public/check-url", "/v1/billing/status", "/feed.xml", "/sitemap.xml"],
+        "free_endpoints": ["/health", "/v1/public/summary", "/v1/public/sample", "/v1/public/check-url", "/v1/arbitrage/teaser", "/v1/billing/status", "/feed.xml", "/sitemap.xml"],
         "zero_custody": True,
         "server_private_keys": 0,
     }
