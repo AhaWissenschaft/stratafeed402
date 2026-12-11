@@ -3,27 +3,51 @@ URL-Allowlist, SVG/XML-Escaping, API-Key-Flow, SSE-Limits."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import time
 
 from app.security import canonical_json, extract_market_ref, sha256_hex, validate_outbound_https_url
 
 
-# -- 1. Pre-Flight-Cache-Gate: 503 VOR 402 --------------------------------------
-def test_paid_endpoint_503_when_cache_empty(client):
-    r = client.get("/v1/anomalies/live")
+def _decode_payment_required_header(resp) -> dict:
+    raw = resp.headers.get("payment-required")
+    assert raw, "missing PAYMENT-REQUIRED header"
+    return json.loads(base64.b64decode(raw).decode("utf-8"))
+
+
+# -- 1. Pre-Flight-Cache-Gate: 503 bei Zahlungsversuch, 402 fuer unpaid Discovery --
+def test_paid_endpoint_503_when_cache_empty(client, api_key):
+    # Unpaid discovery probe sees 402 even on cold start (never charges, allows x402scan indexing)
+    probe = client.get("/v1/anomalies/live")
+    assert probe.status_code == 402
+    assert _decode_payment_required_header(probe)["x402Version"] == 2
+
+    # Paid/authenticated caller gets fail-closed 503 before any credit/payment processing
+    r = client.get("/v1/anomalies/live", headers={"Authorization": f"Bearer {api_key}"})
     assert r.status_code == 503
     assert r.json()["detail"]["error"] == "SNAPSHOT_STALE"
 
 
-def test_paid_endpoint_503_when_cache_stale(client, seeded):
+def test_paid_endpoint_503_when_cache_stale(client, seeded, api_key):
     from app.engine import worker
     worker._snapshot_at = time.time() - 10_000  # aelter als MAX_STALE_SEC
-    r = client.get("/v1/anomalies/live")
+    headers = {"Authorization": f"Bearer {api_key}"}
+    r = client.get("/v1/anomalies/live", headers=headers)
     assert r.status_code == 503
-    r = client.get("/v1/events/pm-best-picture-2026-demo/forensics")
+    r = client.get("/v1/events/pm-best-picture-2026-demo/forensics", headers=headers)
     assert r.status_code == 503
-    r = client.post("/v1/execution/impact", json={"market_key": "pm:900001:0", "size_usd": 100})
+    r = client.post("/v1/execution/impact", json={"market_key": "pm:900001:0", "size_usd": 100}, headers=headers)
     assert r.status_code == 503
+
+    # Unpaid x402 probes still get 402 challenge without hitting facilitator or charging
+    for fn in (
+        lambda: client.get("/v1/anomalies/live"),
+        lambda: client.get("/v1/events/demo/forensics"),
+        lambda: client.post("/v1/execution/impact", json={}),
+    ):
+        resp = fn()
+        assert resp.status_code == 402
 
 
 def test_no_payment_ever_when_stale_even_with_api_key(client, seeded, api_key):
@@ -31,25 +55,57 @@ def test_no_payment_ever_when_stale_even_with_api_key(client, seeded, api_key):
     worker._snapshot_at = time.time() - 10_000
     r = client.get("/v1/anomalies/live", headers={"Authorization": f"Bearer {api_key}"})
     assert r.status_code == 503  # Gate greift VOR jeder Payment-Pruefung
+    r_x402 = client.get("/v1/anomalies/live", headers={"PAYMENT-SIGNATURE": "dummy-sig"})
+    assert r_x402.status_code == 503
 
 
-# -- 2. 402 + PAYMENT-REQUIRED-Header + accepts ------------------------------------
+# -- 2. 402 + Base64 PAYMENT-REQUIRED-Header + x402 v2 accepts + Bazaar ----------
 def test_402_with_accepts_array(client, seeded):
     r = client.get("/v1/anomalies/live")
     assert r.status_code == 402
-    assert r.headers.get("payment-required") == "x402"
+    hdr = _decode_payment_required_header(r)
     body = r.json()
-    assert body["error"] == "PAYMENT_REQUIRED"
-    assert body["credits"] == 5
-    assert body["price_usdc"] == "0.05"
-    rail_ids = {rail["id"] for rail in body["accepts"]}
-    assert rail_ids == {"base-usdc", "solana-usdc"}
-    base_rail = next(rail for rail in body["accepts"] if rail["id"] == "base-usdc")
-    assert base_rail["chain_id"] == 8453
+    assert hdr == body
+    assert body["x402Version"] == 2
+    assert body["error"] == "Payment Required"
+    assert body["resource"]["url"].endswith("/v1/anomalies/live")
+    assert body["resource"]["mimeType"] == "application/json"
+
+    networks = {rail["network"] for rail in body["accepts"]}
+    assert networks == {"eip155:8453", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}
+    base_rail = next(rail for rail in body["accepts"] if rail["network"] == "eip155:8453")
+    assert base_rail["scheme"] == "exact"
     assert base_rail["asset"] == "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
     assert base_rail["amount"] == "50000"
-    sol_rail = next(rail for rail in body["accepts"] if rail["id"] == "solana-usdc")
+    assert base_rail["payTo"].startswith("0x")
+    assert base_rail["extra"] == {"name": "USD Coin", "version": "2"}
+    sol_rail = next(rail for rail in body["accepts"] if rail["network"] == "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp")
     assert sol_rail["asset"] == "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    assert sol_rail["amount"] == "50000"
+
+    bazaar = body["extensions"]["bazaar"]
+    assert bazaar["discoverable"] is True
+    assert bazaar["info"]["input"]["method"] == "GET"
+    assert "queryParams" in bazaar["info"]["input"]
+    assert "bodyType" not in bazaar["info"]["input"]
+
+    # POST /v1/execution/impact must return 402 even on empty {} body when unpaid
+    r_post = client.post("/v1/execution/impact", json={})
+    assert r_post.status_code == 402
+    post_hdr = _decode_payment_required_header(r_post)
+    assert post_hdr["x402Version"] == 2
+    assert post_hdr["extensions"]["bazaar"]["info"]["input"]["method"] == "POST"
+    assert post_hdr["extensions"]["bazaar"]["info"]["input"]["bodyType"] == "json"
+    assert post_hdr["extensions"]["bazaar"]["info"]["input"]["body"]["market_key"] == "pm:900001:0"
+
+
+def test_paid_post_invalid_body_does_not_deduct_credits(client, seeded, api_key):
+    from app import db as db_module
+    from app.security import hash_api_key
+    r = client.post("/v1/execution/impact", json={}, headers={"Authorization": f"Bearer {api_key}"})
+    assert r.status_code == 422
+    record = db_module.get_database().get_api_key_sync(hash_api_key(api_key))
+    assert record["credits_remaining"] == 500
 
 
 def test_api_key_flow_deducts_credits_atomically(client, seeded, api_key):
@@ -247,12 +303,26 @@ def test_sse_limit_reached(client, seeded, api_key):
 
 # -- 9. Discovery & MCP ---------------------------------------------------------------
 def test_discovery_endpoints(client, seeded):
-    for path in ("/.well-known/x402.json", "/.well-known/agent.json", "/openapi.json", "/feed.xml", "/sitemap.xml", "/mcp", "/v1/billing/status"):
+    for path in ("/.well-known/x402", "/.well-known/x402.json", "/.well-known/agent.json", "/openapi.json", "/feed.xml", "/sitemap.xml", "/mcp", "/v1/billing/status"):
         r = client.get(path)
         assert r.status_code == 200, path
-    manifest = client.get("/.well-known/x402.json").json()
+    manifest = client.get("/.well-known/x402").json()
+    assert manifest == client.get("/.well-known/x402.json").json()
+    assert manifest["x402Version"] == 2
+    assert manifest["network"] == "eip155:8453"
     assert manifest["zero_custody"] is True
+    assert len(manifest["resources"]) == 3
     assert len(manifest["paid_endpoints"]) == 3
+    for res in manifest["resources"]:
+        assert res["network"] == "eip155:8453"
+        assert res["accepts"][0]["scheme"] == "exact"
+        assert res["accepts"][0]["payTo"].startswith("0x")
+
+    oa = client.get("/openapi.json").json()
+    assert "x-payment-info" in oa["paths"]["/v1/anomalies/live"]["get"]
+    assert "x-payment-info" in oa["paths"]["/v1/execution/impact"]["post"]
+    assert "requestBody" in oa["paths"]["/v1/execution/impact"]["post"]
+    assert "PAYMENT-REQUIRED" in oa["paths"]["/v1/anomalies/live"]["get"]["responses"]["402"]["headers"]
 
 
 def test_mcp_tools_list_and_free_sample_tool(client, seeded):
@@ -272,7 +342,7 @@ def test_mcp_paid_tool_returns_402_without_payment(client, seeded):
     r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                   "params": {"name": "get_live_anomalies", "arguments": {}}})
     assert r.status_code == 402
-    assert r.headers.get("payment-required") == "x402"
+    assert _decode_payment_required_header(r)["x402Version"] == 2
 
 
 def test_health(client):

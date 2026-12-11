@@ -16,10 +16,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOGGER = logging.getLogger("stratafeed402.config")
 
-# Chain-Konstanten (Base Mainnet + Solana Mainnet, USDC)
+# Chain-Konstanten (Base Mainnet + Solana Mainnet, USDC, CAIP-2)
 BASE_CHAIN_ID = 8453
+BASE_NETWORK = "eip155:8453"
 BASE_USDC_CONTRACT = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
 SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+DEFAULT_SOLANA_FEE_PAYER = "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww"
 USDC_DECIMALS = 6
 
 # Upstream-APIs (Klartext)
@@ -48,7 +51,7 @@ class Settings(BaseSettings):
     paypal_client_secret: str = ""
     paypal_mode: str = "live"
 
-    x402_facilitator_url: str = "https://x402.org/facilitator"
+    x402_facilitator_url: str = "https://facilitator.payai.network"
     public_base_url: str = "http://localhost:8000"
     data_dir: str = "./data"
     signing_secret: str = ""

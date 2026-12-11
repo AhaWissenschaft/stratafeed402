@@ -26,7 +26,7 @@ services:
       - key: PAYPAL_MODE
         value: live
       - key: X402_FACILITATOR_URL
-        value: https://x402.org/facilitator
+        value: https://facilitator.payai.network
       - key: PUBLIC_BASE_URL
         value: https://stratafeed402.onrender.com
       - key: DATA_DIR

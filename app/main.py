@@ -10,12 +10,15 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app import db as db_module
-from app.config import get_settings
+from app.config import BASE_NETWORK, BASE_USDC_CONTRACT, get_settings
 from app.engine import worker
-from app.payments.x402 import PaymentRequired
+from app.models import ImpactRequest
+from app.payments.x402 import PAID_ENDPOINT_SPECS, PRICE_TABLE, PaymentRequired, build_402_challenge
 
 LOGGER = logging.getLogger("stratafeed402.main")
 
@@ -64,6 +67,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+    expose_headers=["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"],
+)
+
 from app.routers import billing, discovery, mcp, telemetry, ui, webhooks  # noqa: E402
 
 app.include_router(discovery.router)
@@ -74,23 +85,96 @@ app.include_router(webhooks.router)
 app.include_router(ui.router)
 
 
+def custom_openapi() -> dict:
+    if app.openapi_schema:
+        return app.openapi_schema
+    settings = get_settings()
+    base = settings.public_base_url.rstrip("/")
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    schema["servers"] = [{"url": base}]
+    components = schema.setdefault("components", {}).setdefault("schemas", {})
+    if "ImpactRequest" not in components:
+        components["ImpactRequest"] = ImpactRequest.model_json_schema(ref_template="#/components/schemas/{model}")
+
+    paid_map = {
+        ("/v1/anomalies/live", "get"): "anomalies_live",
+        ("/v1/events/{event_id}/forensics", "get"): "event_forensics",
+        ("/v1/execution/impact", "post"): "execution_impact",
+    }
+    paths = schema.get("paths", {})
+    for (path_str, method_name), price_key in paid_map.items():
+        op = paths.get(path_str, {}).get(method_name)
+        if not isinstance(op, dict):
+            continue
+        spec = PAID_ENDPOINT_SPECS[price_key]
+        _, price_micro = PRICE_TABLE[price_key]
+        op["x-payment-info"] = {
+            "protocols": ["x402"],
+            "price": {
+                "mode": "fixed",
+                "currency": "USD",
+                "amount": f"{spec['price_usd']:.2f}",
+            },
+        }
+        op["x-x402"] = {
+            "priceUsd": spec["price_usd"],
+            "amountAtomic": str(price_micro),
+            "network": BASE_NETWORK,
+            "asset": BASE_USDC_CONTRACT,
+            "payTo": settings.valid_evm_receiver,
+            "facilitator": settings.x402_facilitator_url,
+        }
+        if price_key == "execution_impact" and "requestBody" not in op:
+            op["requestBody"] = {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {"$ref": "#/components/schemas/ImpactRequest"},
+                        "example": spec["input_example"],
+                    }
+                },
+            }
+        if price_key == "event_forensics":
+            for param in op.get("parameters", []):
+                if isinstance(param, dict) and param.get("name") == "event_id":
+                    param["example"] = "demo"
+        responses = op.setdefault("responses", {})
+        resp_402 = responses.setdefault("402", {"description": "x402 v2 Payment Required"})
+        resp_402["headers"] = {
+            "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 v2 payment challenge JSON",
+                "schema": {"type": "string"},
+            }
+        }
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi  # type: ignore[method-assign]
+
+
 @app.exception_handler(PaymentRequired)
 async def payment_required_handler(request: Request, exc: PaymentRequired) -> JSONResponse:
+    challenge, encoded = build_402_challenge(
+        exc.price_key,
+        exc.resource_url,
+        error=exc.error,
+        settlement_error=exc.settlement_error,
+    )
     return JSONResponse(
         status_code=402,
-        headers={"PAYMENT-REQUIRED": "x402"},
-        content={
-            "error": exc.error,
-            "message": exc.message,
-            "credits": exc.credits,
-            "price_usdc": f"{exc.price_micro / 1_000_000:.2f}" if exc.price_micro else "0.00",
-            "accepts": exc.accepts,
-            "instructions": (
-                "Retry with one of: X-PAYMENT: <x402 v1 header>, PAYMENT-SIGNATURE: <x402 v2 header>, "
-                "X-TX-PROOF: base:<tx_hash> or solana:<signature>, "
-                "Authorization: Bearer <sf402_live_... key from POST /v1/billing/crypto/provision>."
-            ),
+        headers={
+            "PAYMENT-REQUIRED": encoded,
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Expose-Headers": "PAYMENT-REQUIRED,PAYMENT-RESPONSE",
+            "Cache-Control": "no-store",
         },
+        content=challenge,
     )
 
 

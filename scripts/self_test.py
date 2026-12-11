@@ -9,6 +9,7 @@ Aufruf:  python scripts/self_test.py
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -66,43 +67,63 @@ def main() -> int:
 
         # 2. Discovery-Endpunkte ---------------------------------------------
         print("\n[2/9] Discovery-Endpunkte")
-        for path in ("/.well-known/x402.json", "/.well-known/agent.json", "/openapi.json", "/feed.xml", "/sitemap.xml", "/mcp"):
+        for path in ("/.well-known/x402", "/.well-known/x402.json", "/.well-known/agent.json", "/openapi.json", "/feed.xml", "/sitemap.xml", "/mcp"):
             r = client.get(path)
             ok = r.status_code == 200
             detail = ""
-            if path == "/.well-known/x402.json" and ok:
+            if path in ("/.well-known/x402", "/.well-known/x402.json") and ok:
                 manifest = r.json()
-                ok = manifest.get("zero_custody") is True and len(manifest.get("paid_endpoints", [])) == 3
+                ok = (
+                    manifest.get("zero_custody") is True
+                    and manifest.get("x402Version") == 2
+                    and len(manifest.get("resources", [])) == 3
+                    and len(manifest.get("paid_endpoints", [])) == 3
+                )
                 detail = "Manifest-Inhalt unvollstaendig"
             if path == "/openapi.json" and ok:
                 paths = r.json().get("paths", {})
-                ok = "/v1/anomalies/live" in paths and "402" in str(paths.get("/v1/anomalies/live", {}).get("get", {}).get("responses", {}))
-                detail = "402-Response-Modell fehlt in OpenAPI"
+                ok = (
+                    "/v1/anomalies/live" in paths
+                    and "x-payment-info" in paths.get("/v1/anomalies/live", {}).get("get", {})
+                    and "402" in str(paths.get("/v1/anomalies/live", {}).get("get", {}).get("responses", {}))
+                )
+                detail = "402/x-payment-info fehlt in OpenAPI"
             check(f"GET {path} -> 200 & valide", ok, detail or f"status={r.status_code}")
 
-        # 3. Pre-Flight-Cache-Gate: 503 VOR 402 ---------------------------------
-        print("\n[3/9] Pre-Flight-Cache-Gate (503 vor 402, niemand zahlt fuer Upstream-Ausfall)")
-        r = client.get("/v1/anomalies/live")
-        check("leerer Cache -> 503 Service Unavailable", r.status_code == 503, f"status={r.status_code}")
+        # 3. Pre-Flight-Cache-Gate: 503 VOR 402 bei Zahlung, 402 fuer Discovery -
+        print("\n[3/9] Pre-Flight-Cache-Gate (503 vor Zahlung; Discovery bleibt 402)")
+        r_probe = client.get("/v1/anomalies/live")
+        check("leerer Cache ohne Zahlungsheader -> 402 Discovery", r_probe.status_code == 402, f"status={r_probe.status_code}")
+        r = client.get("/v1/anomalies/live", headers={"PAYMENT-SIGNATURE": "dummy"})
+        check("leerer Cache mit Zahlungsheader -> 503 Service Unavailable", r.status_code == 503, f"status={r.status_code}")
         worker.inject_snapshot(build_demo_snapshot())
         worker._snapshot_at = time.time() - (get_settings().max_stale_sec + 60)  # veraltet
-        r = client.get("/v1/anomalies/live")
-        check("veralteter Cache -> 503 (vor jeder Zahlungspruefung)", r.status_code == 503, f"status={r.status_code}")
+        r = client.get("/v1/anomalies/live", headers={"PAYMENT-SIGNATURE": "dummy"})
+        check("veralteter Cache mit Zahlungsheader -> 503 (vor jeder Zahlungspruefung)", r.status_code == 503, f"status={r.status_code}")
 
         # Frischen Snapshot injizieren
         worker.inject_snapshot(build_demo_snapshot())
 
-        # 4. 402 + PAYMENT-REQUIRED + accepts ------------------------------------
-        print("\n[4/9] x402-Paywall: 402 + PAYMENT-REQUIRED-Header + accepts-Array")
+        # 4. 402 + Base64 PAYMENT-REQUIRED + x402 v2 accepts + Bazaar ------------
+        print("\n[4/9] x402-Paywall: 402 + Base64 PAYMENT-REQUIRED + x402-v2-accepts")
         r = client.get("/v1/anomalies/live")
         check("frischer Cache ohne Auth -> 402 Payment Required", r.status_code == 402, f"status={r.status_code}")
-        check("Header PAYMENT-REQUIRED gesetzt", r.headers.get("payment-required") == "x402", str(dict(r.headers)))
+        raw_hdr = r.headers.get("payment-required") or ""
+        try:
+            decoded_hdr = json.loads(base64.b64decode(raw_hdr).decode("utf-8"))
+        except Exception as exc:
+            decoded_hdr = {}
+            check("Header PAYMENT-REQUIRED Base64-JSON valide", False, str(exc))
+        else:
+            check("Header PAYMENT-REQUIRED Base64-JSON valide", decoded_hdr.get("x402Version") == 2 and decoded_hdr == r.json())
         body = r.json()
-        rails = {rail.get("id"): rail for rail in body.get("accepts", [])}
-        check("accepts: Base Mainnet USDC (Chain 8453)", rails.get("base-usdc", {}).get("chain_id") == 8453)
-        check("accepts: Base-USDC-Contract korrekt", rails.get("base-usdc", {}).get("asset") == "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
-        check("accepts: Solana SPL-USDC-Mint korrekt", rails.get("solana-usdc", {}).get("asset") == "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")
-        check("Preis 0.05 USDC / 5 Credits", body.get("price_usdc") == "0.05" and body.get("credits") == 5)
+        rails = {rail.get("network"): rail for rail in body.get("accepts", [])}
+        check("accepts: Base Mainnet USDC (eip155:8453)", "eip155:8453" in rails and rails["eip155:8453"].get("scheme") == "exact")
+        check("accepts: Base-USDC-Contract & Amount korrekt", rails.get("eip155:8453", {}).get("asset") == "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" and rails.get("eip155:8453", {}).get("amount") == "50000")
+        check("accepts: Solana SPL-USDC-Mint korrekt", rails.get("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", {}).get("asset") == "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")
+        check("extensions.bazaar vorhanden (GET queryParams)", body.get("extensions", {}).get("bazaar", {}).get("info", {}).get("input", {}).get("method") == "GET")
+        r_post_empty = client.post("/v1/execution/impact", json={})
+        check("POST /v1/execution/impact {} -> 402 (nicht 422)", r_post_empty.status_code == 402, f"status={r_post_empty.status_code}")
 
         # 5. Public Sample: Rang #3 unzensiert + SHA-256 --------------------------
         print("\n[5/9] Public Sample: Rang #3 zu 100% unzensiert + gueltige SHA-256-Pruefsumme")

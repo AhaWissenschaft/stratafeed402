@@ -34,27 +34,30 @@ class ImpactRequest(BaseModel):
 
 # -- x402 / Payment ----------------------------------------------------------
 class AcceptRail(BaseModel):
-    id: str
-    chain: str
+    scheme: str = "exact"
     network: str
-    chain_id: Optional[int] = None
-    asset: str
-    asset_type: str
-    units: str = "micro-usdc"
-    decimals: int = 6
-    recipient: str
     amount: str
-    amount_usdc: str
-    facilitator: str
+    asset: str
+    payTo: str
+    maxTimeoutSeconds: int = 60
+    resource: str
+    description: str = ""
+    mimeType: str = "application/json"
+    extra: dict = Field(default_factory=dict)
+
+
+class PaymentRequiredResource(BaseModel):
+    url: str
+    description: str = ""
+    mimeType: str = "application/json"
 
 
 class PaymentRequiredBody(BaseModel):
-    error: str = "PAYMENT_REQUIRED"
-    message: str = "Payment required before data delivery."
-    credits: int = 0
-    price_usdc: str = "0.00"
-    accepts: list[AcceptRail] = []
-    instructions: str = ""
+    x402Version: int = 2
+    error: str = "Payment Required"
+    resource: Optional[PaymentRequiredResource] = None
+    accepts: list[AcceptRail] = Field(default_factory=list)
+    extensions: dict = Field(default_factory=dict)
 
 
 class PaymentUnavailableBody(BaseModel):

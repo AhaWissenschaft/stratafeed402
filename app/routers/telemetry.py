@@ -3,10 +3,11 @@ check-url) sowie die bezahlten Endpoints /v1/anomalies/live,
 /v1/events/{event_id}/forensics und /v1/execution/impact."""
 from __future__ import annotations
 
+import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from app.config import get_settings
 from app.engine import worker
@@ -156,7 +157,24 @@ async def event_forensics(event_id: str, request: Request) -> dict:
 
 
 @router.post("/v1/execution/impact", responses=PAID_RESPONSES)
-async def execution_impact(body: ImpactRequest, request: Request) -> dict:
+async def execution_impact(request: Request) -> dict:
+    # Unpaid discovery probes (even with {} or empty body) MUST receive 402 before body validation.
+    if not x402.has_payment_credential(request):
+        await x402.require_payment(request, "execution_impact")
+
+    # Paid callers: fail-closed 503 if cache is stale/empty BEFORE validating/charging.
+    x402.ensure_rails_configured()
+    x402.ensure_cache_fresh()
+
+    try:
+        raw_body = await request.json()
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=[{"type": "json_invalid", "loc": ["body"], "msg": str(exc)}]) from exc
+    try:
+        body = ImpactRequest.model_validate(raw_body)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+
     await x402.require_payment(request, "execution_impact")
     snapshot = worker.get_snapshot() or {}
     market = None

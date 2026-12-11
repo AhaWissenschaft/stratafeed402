@@ -1,4 +1,4 @@
-"""Discovery-Endpoints: /.well-known/x402.json, /.well-known/agent.json,
+"""Discovery-Endpoints: /.well-known/x402, /.well-known/x402.json, /.well-known/agent.json,
 /feed.xml (Atom + WebSub), /sitemap.xml. Alles strikt escaped (html.escape)."""
 from __future__ import annotations
 
@@ -7,12 +7,17 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Response
-from fastapi.responses import JSONResponse
 
 from app import db as db_module
-from app.config import get_settings
+from app.config import BASE_NETWORK, BASE_USDC_CONTRACT, get_settings
 from app.engine import worker
-from app.payments.x402 import PRICE_TABLE, build_accepts
+from app.payments.x402 import (
+    PAID_ENDPOINT_SPECS,
+    PRICE_TABLE,
+    REST_PAID_PRICE_KEYS,
+    build_accepts,
+    build_x402_accepts,
+)
 
 router = APIRouter()
 
@@ -21,17 +26,52 @@ def _esc(value) -> str:
     return html.escape(str(value if value is not None else ""), quote=True)
 
 
-@router.get("/.well-known/x402.json")
-async def x402_manifest() -> dict:
+def _build_x402_manifest() -> dict:
     settings = get_settings()
+    base = settings.public_base_url.rstrip("/")
+    sol_active = bool(settings.valid_solana_receiver)
+    resources = []
+    for key in REST_PAID_PRICE_KEYS:
+        spec = PAID_ENDPOINT_SPECS[key]
+        url = f"{base}{spec['path']}"
+        method = spec["method"].upper()
+        input_example = spec.get("input_example") if method != "GET" else spec.get("query_params_example", {})
+        input_schema = spec.get("input_schema") if method != "GET" else spec.get("query_params_schema", {})
+        resources.append({
+            "url": url,
+            "method": method,
+            "name": spec["name"],
+            "description": spec["description"],
+            "priceUsd": spec["price_usd"],
+            "network": BASE_NETWORK,
+            "asset": BASE_USDC_CONTRACT,
+            "payTo": settings.valid_evm_receiver,
+            "accepts": build_x402_accepts(key, url, x402_version=2),
+            "inputExample": input_example,
+            "inputSchema": input_schema,
+            "outputExample": spec["output_example"],
+            "outputSchema": spec["output_schema"],
+        })
+
     return {
+        "x402Version": 2,
         "name": "StrataFeed402",
         "version": "1.0.0",
         "description": "Deterministic Prediction-Market Execution & Structural Telemetry Engine for Polymarket and Kalshi. Zero LLM cost, zero paid RPC, no browser automation, no hallucinations.",
-        "base_url": settings.public_base_url,
-        "documentation": f"{settings.public_base_url}/openapi.json",
+        "homepage": base,
+        "docs": f"{base}/status",
+        "openapi": f"{base}/openapi.json",
+        "base_url": base,
+        "documentation": f"{base}/openapi.json",
+        "facilitator": settings.x402_facilitator_url,
+        "payTo": settings.valid_evm_receiver,
+        "network": BASE_NETWORK,
+        "asset": BASE_USDC_CONTRACT,
+        "solanaPayTo": settings.valid_solana_receiver,
+        "solanaEnabled": sol_active,
+        "resources": resources,
         "payment": {
-            "schemes": ["x402-v1 (X-PAYMENT)", "x402-v2 (PAYMENT-SIGNATURE)", "x402-tx-proof (X-TX-PROOF)", "api-key-credits (Authorization: Bearer)"],
+            "schemes": ["x402-v2 (PAYMENT-SIGNATURE)", "x402-v1 (X-PAYMENT)", "x402-tx-proof (X-TX-PROOF)", "api-key-credits (Authorization: Bearer)"],
             "facilitator": settings.x402_facilitator_url,
             "assets": build_accepts(50_000),
         },
@@ -41,30 +81,36 @@ async def x402_manifest() -> dict:
                 "method": "GET",
                 "credits": PRICE_TABLE["anomalies_live"][0],
                 "price_usdc": f"{PRICE_TABLE['anomalies_live'][1] / 1_000_000:.2f}",
-                "input_schema": None,
-                "output_schema": {"type": "object", "properties": {"count": {"type": "integer"}, "anomalies": {"type": "array"}, "receipt": {"type": "object"}}},
+                "input_schema": PAID_ENDPOINT_SPECS["anomalies_live"]["query_params_schema"],
+                "output_schema": PAID_ENDPOINT_SPECS["anomalies_live"]["output_schema"],
             },
             {
                 "path": "/v1/events/{event_id}/forensics",
                 "method": "GET",
                 "credits": PRICE_TABLE["event_forensics"][0],
                 "price_usdc": f"{PRICE_TABLE['event_forensics'][1] / 1_000_000:.2f}",
-                "input_schema": None,
-                "output_schema": {"type": "object", "properties": {"event": {"type": "object"}, "anomalies": {"type": "array"}, "receipt": {"type": "object"}}},
+                "input_schema": PAID_ENDPOINT_SPECS["event_forensics"]["query_params_schema"],
+                "output_schema": PAID_ENDPOINT_SPECS["event_forensics"]["output_schema"],
             },
             {
                 "path": "/v1/execution/impact",
                 "method": "POST",
                 "credits": PRICE_TABLE["execution_impact"][0],
                 "price_usdc": f"{PRICE_TABLE['execution_impact'][1] / 1_000_000:.2f}",
-                "input_schema": {"type": "object", "required": ["market_key", "size_usd"], "properties": {"market_key": {"type": "string"}, "side": {"enum": ["buy", "sell"]}, "size_usd": {"type": "number"}}},
-                "output_schema": {"type": "object", "properties": {"result": {"type": "object"}, "receipt": {"type": "object"}}},
+                "input_schema": PAID_ENDPOINT_SPECS["execution_impact"]["input_schema"],
+                "output_schema": PAID_ENDPOINT_SPECS["execution_impact"]["output_schema"],
             },
         ],
         "free_endpoints": ["/health", "/v1/public/summary", "/v1/public/sample", "/v1/public/check-url", "/v1/billing/status", "/feed.xml", "/sitemap.xml"],
         "zero_custody": True,
         "server_private_keys": 0,
     }
+
+
+@router.get("/.well-known/x402")
+@router.get("/.well-known/x402.json")
+async def x402_manifest() -> dict:
+    return _build_x402_manifest()
 
 
 @router.get("/.well-known/agent.json")
