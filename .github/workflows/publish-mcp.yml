@@ -1,0 +1,109 @@
+name: Publish to Official MCP Registry
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exchange OIDC token and publish ServerJSON
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          req_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          req_tok = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+          audience = "https://registry.modelcontextprotocol.io"
+
+          sep = "&" if "?" in req_url else "?"
+          oidc_url = f"{req_url}{sep}audience={urllib.parse.quote(audience, safe='')}"
+          req = urllib.request.Request(
+              oidc_url,
+              headers={
+                  "Authorization": f"Bearer {req_tok}",
+                  "Accept": "application/json",
+              },
+              method="GET",
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              oidc_token = json.loads(resp.read().decode("utf-8"))["value"]
+
+          def post_json(url, payload, headers=None):
+              hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
+              if headers:
+                  hdrs.update(headers)
+              r = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers=hdrs,
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(r, timeout=25) as resp:
+                      return resp.status, json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", errors="replace")
+
+          ex_status, ex_body = post_json(
+              f"{audience}/v0.1/auth/github-oidc",
+              {"oidc_token": oidc_token},
+          )
+          del oidc_token
+          print(f"OIDC_EXCHANGE_STATUS={ex_status}")
+          if ex_status != 200 or not isinstance(ex_body, dict) or "registry_token" not in ex_body:
+              print("OIDC_EXCHANGE_ERROR:", ex_body if not isinstance(ex_body, dict) else ex_body.get("detail"))
+              sys.exit(1)
+
+          reg_token = ex_body["registry_token"]
+          del ex_body
+
+          owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "ahawissenschaft")
+          candidates = [f"io.github.{owner.lower()}/stratafeed402"]
+          if owner != owner.lower():
+              candidates.append(f"io.github.{owner}/stratafeed402")
+
+          pub_status = 0
+          pub_body = None
+          for name in candidates:
+              server_json = {
+                  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+                  "name": name,
+                  "title": "StrataFeed402",
+                  "description": "Polymarket & Kalshi orderbook arbitrage, VWAP impact & rule-risk MCP + x402 server.",
+                  "version": "1.0.0",
+                  "websiteUrl": "https://stratafeed402.onrender.com",
+                  "repository": {
+                      "url": "https://github.com/AhaWissenschaft/stratafeed402",
+                      "source": "github",
+                  },
+                  "remotes": [
+                      {
+                          "type": "streamable-http",
+                          "url": "https://stratafeed402.onrender.com/mcp",
+                      }
+                  ],
+              }
+              pub_status, pub_body = post_json(
+                  f"{audience}/v0.1/publish",
+                  server_json,
+                  headers={"Authorization": f"Bearer {reg_token}"},
+              )
+              print(f"PUBLISH_ATTEMPT name={name} status={pub_status}")
+              if pub_status in (200, 201):
+                  break
+
+          del reg_token
+          print("PUBLISH_RESPONSE:", json.dumps(pub_body) if isinstance(pub_body, dict) else pub_body)
+          if pub_status not in (200, 201):
+              sys.exit(1)
+          PY
