@@ -38,6 +38,11 @@ Die App ist Zero-Config-fähig: fehlen Empfaenger-Adressen, bootet sie trotzdem 
 3. Environment-Variablen setzen: `EVM_RECEIVER_ADDRESS` und/oder `SOLANA_RECEIVER_ADDRESS` (Zero-Custody, keine Private Keys!), optional `PAYPAL_CLIENT_ID`/`PAYPAL_CLIENT_SECRET`.
 4. Deploy. Der Start-Befehl ist fix: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` (`--workers 1` ist Pflicht: exakt ein Background-Poller, keine SQLite-Write-Kollisionen).
 
+## Deployment auf Fly.io & SQLite-Persistenz
+
+- `Dockerfile` und `fly.toml` sind für Fly.io vorbereitet (`min_machines_running = 0`, `auto_stop_machines = "stop"`, `--workers 1`).
+- **Wichtiger Hinweis zu SQLite (`DATA_DIR=/app/data/stratafeed402.db`):** Die Datenbank speichert dauerhafte Zustände (`api_keys` inkl. `credits_remaining`, `used_payments` zur Replay-Protection, `snapshots`, `depth_history`, `webhooks`, `feed_events`). Ohne gemountetes Fly-Volume setzt `auto_stop_machines = "stop"` beim Stoppen/Neustart das ephemere Container-Dateisystem zurück, wodurch API-Keys, Restguthaben und `used_payments` verloren gehen. Für Produktivbetrieb mit Guthaben-Keys ist daher ein persistentes Volume erforderlich.
+
 Free-Tier-Hinweis: ohne persistenten Disk nutzt die App automatisch den fail-safe Fallback `/tmp/stratafeed_data`; bei Reboots gehen dann API-Keys/Credits verloren (Audit-Trail). Für Produktion den auskommentierten `disk:`-Block in `render.yaml` aktivieren (Starter-Plan) und `DATA_DIR=/var/data` setzen.
 
 ## Endpoints

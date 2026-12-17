@@ -4,6 +4,9 @@ primary_region = "fra"
 [build]
 
 [env]
+  # NOTE: DATA_DIR/stratafeed402.db stores persistent state (api_keys, used_payments,
+  # snapshots, depth_history, webhooks, feed_events). With auto_stop_machines = "stop"
+  # and no attached Fly Volume, the container filesystem is ephemeral and resets on stop.
   DATA_DIR = "/app/data"
   PORT = "8080"
 
