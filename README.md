@@ -1,5 +1,7 @@
 # StrataFeed402
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ahawissenschaft-stratafeed402-c10a29c1/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ahawissenschaft-stratafeed402-c10a29c1)
+
 **Deterministic Prediction-Market Execution & Structural Telemetry Engine** für Polymarket und Kalshi.
 
 Während Standard-Oberflächen von Prediction Markets nur statische Top-of-Book-Preise anzeigen, liefert StrataFeed402 als hochperformante Python-FastAPI-Engine (< 25 ms Antwortzeit aus dem lokalen Snapshot-Cache) fünf deterministische, maschinenlesbare Struktur- und Ausführungs-Signale - **mit 0 EUR LLM-Kosten, 0 EUR bezahlten RPC-Kosten, ohne Playwright/Chromium, ohne Server-Private-Keys und ohne Halluzinationen**:
