@@ -333,7 +333,7 @@ def build_accepts(price_micro: int) -> list[dict]:
     settings = get_settings()
     amount_usdc = f"{price_micro / 10 ** USDC_DECIMALS:.2f}"
     rails: list[dict] = []
-    if settings.valid_evm_receiver:
+    if settings.payment_rails_configured and settings.valid_evm_receiver:
         rails.append({
             "id": "base-usdc",
             "chain": "base",
@@ -348,7 +348,7 @@ def build_accepts(price_micro: int) -> list[dict]:
             "amount_usdc": amount_usdc,
             "facilitator": settings.x402_facilitator_url,
         })
-    if settings.valid_solana_receiver:
+    if settings.payment_rails_configured and settings.valid_solana_receiver:
         rails.append({
             "id": "solana-usdc",
             "chain": "solana",
@@ -552,12 +552,24 @@ def has_payment_credential(request: Request) -> bool:
 
 
 def ensure_rails_configured() -> None:
-    if not get_settings().payment_rails_configured:
+    settings = get_settings()
+    if not settings.persistent_storage_confirmed:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "PERSISTENT_STORAGE_NOT_CONFIRMED",
+                "message": (
+                    "Paid endpoints are disabled until DATA_DIR is backed by durable storage "
+                    "and PERSISTENT_STORAGE_CONFIRMED=true is explicitly set."
+                ),
+            },
+        )
+    if not settings.payment_rails_configured:
         raise HTTPException(
             status_code=503,
             detail={
                 "error": "PAYMENT_RAILS_NOT_CONFIGURED",
-                "message": "No receiver address configured (EVM_RECEIVER_ADDRESS / SOLANA_RECEIVER_ADDRESS).",
+                "message": "No valid receiver address configured (EVM_RECEIVER_ADDRESS / SOLANA_RECEIVER_ADDRESS).",
             },
         )
 
