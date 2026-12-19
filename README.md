@@ -1,5 +1,23 @@
 # StrataFeed402
 
+## Deployment status — 2026-12-19
+
+**No active public API endpoint was verified in this check.** The documented Render host
+`stratafeed402.onrender.com` returned HTTP 503 with “Service Suspended”. The configured
+`stratafeed402.fly.dev` hostname did not resolve. The presence of `fly.toml` is only
+deployment configuration; it is not proof of an existing Fly machine or a healthy service.
+
+Do not publish the stale Render URL to a service registry or rely on paid endpoints until
+a public HTTPS deployment passes both `/health` and `/.well-known/x402.json`. The
+manual MCP registry workflow now requires the repository variable
+`STRATAFEED_PUBLIC_URL` and runs those live checks before obtaining a registry token.
+
+**Persistence is a separate production gate.** The SQLite database stores API-key credits,
+used-payment replay protection, snapshots, depth history and webhooks. The checked-in
+Fly configuration does not mount a persistent volume. Do not activate credit balances or
+paid production until persistent storage, restart recovery and backup/restore have been
+verified on the actual host.
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ahawissenschaft-stratafeed402-c10a29c1/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ahawissenschaft-stratafeed402-c10a29c1)
 
 **Deterministic Prediction-Market Execution & Structural Telemetry Engine** für Polymarket und Kalshi.
@@ -33,19 +51,27 @@ pytest                         # 62 Unit- und Integrationstests
 
 Die App ist Zero-Config-fähig: fehlen Empfaenger-Adressen, bootet sie trotzdem und alle bezahlten Endpoints antworten `503` (statt Zahlungen anzunehmen, die niemand empfangen kann).
 
-## Deployment auf Render (Region Frankfurt)
+## Deployment configuration (not a live-status claim)
 
-1. Projekt auf GitHub pushen.
-2. Render: **New + Web Service**, Repository wählen - `render.yaml` wird automatisch erkannt (Python, Frankfurt, Healthcheck `/health`).
-3. Environment-Variablen setzen: `EVM_RECEIVER_ADDRESS` und/oder `SOLANA_RECEIVER_ADDRESS` (Zero-Custody, keine Private Keys!), optional `PAYPAL_CLIENT_ID`/`PAYPAL_CLIENT_SECRET`.
-4. Deploy. Der Start-Befehl ist fix: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` (`--workers 1` ist Pflicht: exakt ein Background-Poller, keine SQLite-Write-Kollisionen).
+`render.yaml` and `fly.toml` are checked-in deployment blueprints. Before creating or
+reactivating a service, choose one host and configure its environment explicitly.
+The application requires exactly one Uvicorn worker because the background poller and
+SQLite writes are not designed for multiple web workers.
 
-## Deployment auf Fly.io & SQLite-Persistenz
+For a new Render service, the blueprint uses the Frankfurt region and healthcheck
+`/health`. The existing Render hostname was suspended at the time of this check, so a
+fresh deploy and health verification are required before using it.
 
-- `Dockerfile` und `fly.toml` sind für Fly.io vorbereitet (`min_machines_running = 0`, `auto_stop_machines = "stop"`, `--workers 1`).
-- **Wichtiger Hinweis zu SQLite (`DATA_DIR=/app/data/stratafeed402.db`):** Die Datenbank speichert dauerhafte Zustände (`api_keys` inkl. `credits_remaining`, `used_payments` zur Replay-Protection, `snapshots`, `depth_history`, `webhooks`, `feed_events`). Ohne gemountetes Fly-Volume setzt `auto_stop_machines = "stop"` beim Stoppen/Neustart das ephemere Container-Dateisystem zurück, wodurch API-Keys, Restguthaben und `used_payments` verloren gehen. Für Produktivbetrieb mit Guthaben-Keys ist daher ein persistentes Volume erforderlich.
+For Fly.io, `fly.toml` configures port 8080, auto-start/auto-stop and `/health`. The
+checked-in configuration does not attach a persistent volume. Create and mount a
+persistent volume first, set `DATA_DIR` to that mount, and verify restart recovery plus
+backup/restore before enabling paid credit buckets. A deploy file alone does not provision
+a volume or prove a running machine.
 
-Free-Tier-Hinweis: ohne persistenten Disk nutzt die App automatisch den fail-safe Fallback `/tmp/stratafeed_data`; bei Reboots gehen dann API-Keys/Credits verloren (Audit-Trail). Für Produktion den auskommentierten `disk:`-Block in `render.yaml` aktivieren (Starter-Plan) und `DATA_DIR=/var/data` setzen.
+To publish MCP registry metadata, configure the GitHub repository variable
+`STRATAFEED_PUBLIC_URL` to the verified public HTTPS base URL. The workflow refuses to
+request a registry token or publish metadata unless both `/health` returns JSON with
+`ok: true` and `/.well-known/x402.json` returns valid JSON.
 
 ## Endpoints
 

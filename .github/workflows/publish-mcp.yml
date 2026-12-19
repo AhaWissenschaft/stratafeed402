@@ -11,7 +11,19 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - name: Verify configured public endpoint before publishing
+        env:
+          STRATAFEED_PUBLIC_URL: ${{ vars.STRATAFEED_PUBLIC_URL }}
+        run: |
+          if [ -z "$STRATAFEED_PUBLIC_URL" ]; then
+            echo "STRATAFEED_PUBLIC_URL repository variable is required; refusing to publish."
+            exit 1
+          fi
+          python3 scripts/check_registry_endpoint.py --base-url "$STRATAFEED_PUBLIC_URL"
+
       - name: Exchange OIDC token and publish ServerJSON
+        env:
+          STRATAFEED_PUBLIC_URL: ${{ vars.STRATAFEED_PUBLIC_URL }}
         run: |
           python3 - <<'PY'
           import json
@@ -24,6 +36,7 @@ jobs:
           req_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
           req_tok = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
           audience = "https://registry.modelcontextprotocol.io"
+          base_url = os.environ["STRATAFEED_PUBLIC_URL"].rstrip("/")
 
           sep = "&" if "?" in req_url else "?"
           oidc_url = f"{req_url}{sep}audience={urllib.parse.quote(audience, safe='')}"
@@ -81,7 +94,7 @@ jobs:
                   "title": "StrataFeed402",
                   "description": "Polymarket & Kalshi orderbook arbitrage, VWAP impact & rule-risk MCP + x402 server.",
                   "version": "1.0.0",
-                  "websiteUrl": "https://stratafeed402.onrender.com",
+                  "websiteUrl": base_url,
                   "repository": {
                       "url": "https://github.com/AhaWissenschaft/stratafeed402",
                       "source": "github",
@@ -89,7 +102,7 @@ jobs:
                   "remotes": [
                       {
                           "type": "streamable-http",
-                          "url": "https://stratafeed402.onrender.com/mcp",
+                          "url": f"{base_url}/mcp",
                       }
                   ],
               }
