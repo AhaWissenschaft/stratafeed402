@@ -43,7 +43,9 @@ Die App ist Zero-Config-fähig: fehlen Empfaenger-Adressen, bootet sie trotzdem 
 - `Dockerfile` und `fly.toml` sind für Fly.io vorbereitet (`min_machines_running = 0`, `auto_stop_machines = "stop"`, `--workers 1`).
 - **Wichtiger Hinweis zu SQLite (`DATA_DIR=/app/data/stratafeed402.db`):** Die Datenbank speichert dauerhafte Zustände (`api_keys` inkl. `credits_remaining`, `used_payments` zur Replay-Protection, `snapshots`, `depth_history`, `webhooks`, `feed_events`). Ohne gemountetes Fly-Volume setzt `auto_stop_machines = "stop"` beim Stoppen/Neustart das ephemere Container-Dateisystem zurück, wodurch API-Keys, Restguthaben und `used_payments` verloren gehen. Für Produktivbetrieb mit Guthaben-Keys ist daher ein persistentes Volume erforderlich.
 
-Free-Tier-Hinweis: ohne persistenten Disk nutzt die App automatisch den fail-safe Fallback `/tmp/stratafeed_data`; bei Reboots gehen dann API-Keys/Credits verloren (Audit-Trail). Für Produktion den auskommentierten `disk:`-Block in `render.yaml` aktivieren (Starter-Plan) und `DATA_DIR=/var/data` setzen.
+**Zahlungs-Sicherheitsgate:** API-Key-Credits, verwendete Zahlungstransaktionen und Replay-Schutz liegen in SQLite. Auf ephemerem Render-/Fly-Dateisystem können diese Daten nach Neustart/Stop verloren gehen. Deshalb ist `PERSISTENT_STORAGE_CONFIRMED=false` in beiden Deployment-Blueprints gesetzt und bezahlte Endpoints antworten fail-closed mit HTTP 503; Zahlungsrails werden auch nicht als aktiv beworben.
+
+Für Produktion zuerst ein dauerhaftes Volume für `DATA_DIR` konfigurieren, Backup/Restore praktisch prüfen und erst danach `PERSISTENT_STORAGE_CONFIRMED=true` setzen. Ein bloß beschreibbares Verzeichnis oder ein erfolgreicher Healthcheck beweist keine Persistenz. Keine API-Key-/Credit-Verkäufe auf ephemerem Speicher freigeben.
 
 ## Endpoints
 

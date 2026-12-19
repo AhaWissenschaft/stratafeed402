@@ -31,6 +31,9 @@ services:
         value: https://stratafeed402.onrender.com
       - key: DATA_DIR
         value: ./data
+      # Keep payments disabled on ephemeral storage. Set true only after a persistent disk and restore check are configured.
+      - key: PERSISTENT_STORAGE_CONFIRMED
+        value: "false"
       - key: SIGNING_SECRET
         generateValue: true
       - key: POLL_INTERVAL_SEC

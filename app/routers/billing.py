@@ -24,6 +24,20 @@ router = APIRouter()
 VALIDITY_DAYS = 30
 
 
+def _ensure_persistent_storage() -> None:
+    if not get_settings().persistent_storage_confirmed:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "PERSISTENT_STORAGE_NOT_CONFIRMED",
+                "message": (
+                    "Payment provisioning is disabled until DATA_DIR is backed by durable storage "
+                    "and PERSISTENT_STORAGE_CONFIRMED=true is explicitly set."
+                ),
+            },
+        )
+
+
 async def _issue_api_key(package_id: str, network: str, verified_amount_micro: int) -> ApiKeyIssued:
     package = PACKAGES[package_id]
     api_key = generate_api_key()
@@ -40,6 +54,7 @@ async def _issue_api_key(package_id: str, network: str, verified_amount_micro: i
 @router.post("/v1/billing/crypto/provision", response_model=ApiKeyIssued)
 async def crypto_provision(body: ProvisionRequest) -> ApiKeyIssued:
     """Verifiziert On-Chain-USDC-Zahlungen ueber Public RPCs und stellt Credit-Keys aus."""
+    _ensure_persistent_storage()
     package = PACKAGES[body.package]
     required_micro = package["price_micro_usdc"]
     settings = get_settings()
@@ -73,7 +88,8 @@ async def crypto_provision(body: ProvisionRequest) -> ApiKeyIssued:
 
 @router.post("/v1/billing/paypal/create")
 async def paypal_create(body: PayPalCreateRequest) -> dict:
-    """Fail-Closed: ohne Credentials -> 501 Not Implemented."""
+    """Fail-Closed: ohne dauerhafte Speicherung oder Credentials -> kein Checkout."""
+    _ensure_persistent_storage()
     if not get_settings().paypal_active:
         raise HTTPException(status_code=501, detail={"error": "PAYPAL_NOT_CONFIGURED", "message": "PayPal ist fail-closed deaktiviert: PAYPAL_CLIENT_ID und PAYPAL_CLIENT_SECRET setzen."})
     try:
@@ -89,6 +105,7 @@ async def paypal_create(body: PayPalCreateRequest) -> dict:
 
 @router.post("/v1/billing/paypal/capture", response_model=ApiKeyIssued)
 async def paypal_capture(body: PayPalCaptureRequest) -> ApiKeyIssued:
+    _ensure_persistent_storage()
     if not get_settings().paypal_active:
         raise HTTPException(status_code=501, detail={"error": "PAYPAL_NOT_CONFIGURED", "message": "PayPal ist fail-closed deaktiviert."})
     if await db_module.get_database().payment_used(f"paypal:{body.order_id}"):

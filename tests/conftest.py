@@ -23,6 +23,8 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("STRATAFEED_DISABLE_POLLER", "1")
     monkeypatch.setenv("EVM_RECEIVER_ADDRESS", TEST_EVM_RECEIVER)
     monkeypatch.setenv("SOLANA_RECEIVER_ADDRESS", TEST_SOLANA_RECEIVER)
+    # Test database lives in isolated tmp_path for the full test duration.
+    monkeypatch.setenv("PERSISTENT_STORAGE_CONFIRMED", "true")
     monkeypatch.setenv("WARMUP_SEC", "300")
     monkeypatch.setenv("X402_FACILITATOR_URL", "http://127.0.0.1:9")
     monkeypatch.delenv("PAYPAL_CLIENT_ID", raising=False)

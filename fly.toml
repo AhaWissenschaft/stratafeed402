@@ -8,6 +8,8 @@ primary_region = "fra"
   # snapshots, depth_history, webhooks, feed_events). With auto_stop_machines = "stop"
   # and no attached Fly Volume, the container filesystem is ephemeral and resets on stop.
   DATA_DIR = "/app/data"
+  # Payments stay disabled until a durable Fly Volume is attached and restore-tested.
+  PERSISTENT_STORAGE_CONFIRMED = "false"
   PORT = "8080"
 
 [http_service]
