@@ -29,7 +29,7 @@ def _esc(value) -> str:
 def _build_x402_manifest() -> dict:
     settings = get_settings()
     base = settings.public_base_url.rstrip("/")
-    sol_active = bool(settings.valid_solana_receiver)
+    sol_active = bool(settings.payment_rails_configured and settings.valid_solana_receiver)
     resources = []
     for key in REST_PAID_PRICE_KEYS:
         spec = PAID_ENDPOINT_SPECS[key]
