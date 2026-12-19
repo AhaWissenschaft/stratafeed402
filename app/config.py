@@ -44,6 +44,9 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # Payment remains fail-closed until DATA_DIR is backed by a durable volume.
+    persistent_storage_confirmed: bool = False
+
     # Zero-Custody-Empfaenger (KEINE Private Keys)
     evm_receiver_address: str = ""
     solana_receiver_address: str = ""
@@ -87,7 +90,11 @@ class Settings(BaseSettings):
 
     @property
     def payment_rails_configured(self) -> bool:
-        return bool(self.valid_evm_receiver or self.valid_solana_receiver)
+        # Payment replay protection and customer credits require durable storage.
+        return bool(
+            self.persistent_storage_confirmed
+            and (self.valid_evm_receiver or self.valid_solana_receiver)
+        )
 
     @property
     def paypal_api_base(self) -> str:
@@ -130,6 +137,13 @@ def configure_logging(level: str) -> None:
 def get_settings() -> Settings:
     settings = Settings()
     configure_logging(settings.log_level)
-    if not settings.payment_rails_configured:
-        LOGGER.warning("Keine gueltige Empfaenger-Adresse konfiguriert - bezahlte Endpoints antworten 503, bis EVM/SOLANA_RECEIVER_ADDRESS gesetzt ist.")
+    if not settings.persistent_storage_confirmed:
+        LOGGER.warning(
+            "Persistente Speicherung nicht bestaetigt - bezahlte Endpoints bleiben fail-closed "
+            "(PERSISTENT_STORAGE_CONFIRMED=true erst nach Volume-/Restore-Nachweis setzen)."
+        )
+    elif not settings.payment_rails_configured:
+        LOGGER.warning(
+            "Keine gueltige Empfaenger-Adresse konfiguriert - bezahlte Endpoints antworten 503."
+        )
     return settings
